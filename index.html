@@ -42,6 +42,14 @@ small{color:var(--muted)}
 .cmp{display:flex;gap:12px;justify-content:center;margin:12px 0 4px}
 .cmp figure{margin:0;text-align:center}
 .cmp img{width:120px;height:120px;object-fit:cover;border-radius:12px;border:2px solid var(--line);display:block}
+.cands{margin-top:12px}
+.candh{font-weight:700;margin:6px 0}
+.cand{display:flex;align-items:center;gap:10px;padding:10px;margin-top:8px;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--text);background:var(--card)}
+.cand img{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none;background:var(--bg)}
+.cand .ct{flex:1;min-width:0}
+.cand .tt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cand .cp{font-size:13px;color:var(--muted)}
+.cand .go{font-weight:700;color:var(--accent);white-space:nowrap}
 .cmp figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 </style>
 </head>
@@ -227,6 +235,23 @@ $('scanIn').onchange=async e=>{
     const r=items.map(it=>({it,s:score(it,qs)})).sort((a,b)=>b.s-a.s);
     const best=r[0],second=r[1],pct=Math.round(best.s*100);
     const mine=crop(im,120,120,1).toDataURL('image/jpeg',.8);
+    const showCands=(title)=>{
+      const own='<div class="cmp"><figure><img src="'+mine+'" alt=""><figcaption>Dein Foto</figcaption></figure></div>';
+      out.insertAdjacentHTML('beforeend',own);
+      const box=document.createElement('div');box.className='cands';
+      const h=document.createElement('div');h.className='candh';h.textContent=title;box.append(h);
+      r.slice(0,3).forEach(c=>{
+        const a=document.createElement('a');a.className='cand';a.href=c.it.url;a.target='_blank';a.rel='noopener';
+        if(c.it.thumb){const im=document.createElement('img');im.src=c.it.thumb;im.alt='';a.append(im)}
+        const ct=document.createElement('div');ct.className='ct';
+        const tt=document.createElement('div');tt.className='tt';tt.textContent=c.it.title;
+        const cp=document.createElement('div');cp.className='cp';cp.textContent=Math.round(Math.max(0,c.s)*100)+' % Übereinstimmung';
+        ct.append(tt,cp);
+        const go=document.createElement('div');go.className='go';go.textContent='▶ Öffnen';
+        a.append(ct,go);box.append(a);
+      });
+      out.append(box);
+    };
     const cmp=(it,cap)=>it.thumb?'<div class="cmp"><figure><img src="'+mine+'" alt=""><figcaption>Dein Foto</figcaption></figure><figure><img src="'+it.thumb+'" alt=""><figcaption>'+cap+'</figcaption></figure></div>':'';
     if(best.s>=THRESH&&(!second||best.s-second.s>=MARGIN)){
       out.innerHTML='<div class="msg ok">✨ Gefunden: '+esc(best.it.title)+' <small>('+pct+' %)</small></div>'+cmp(best.it,'Gespeichert');
@@ -234,8 +259,12 @@ $('scanIn').onchange=async e=>{
       a.href=best.it.url;a.target='_blank';a.rel='noopener';a.textContent='▶ Video öffnen';out.append(a);
       try{window.open(best.it.url,'_blank','noopener')}catch(_){}
     }else if(best.s>=THRESH){
-      out.innerHTML='<div class="msg err">Nicht eindeutig, mehrere Bilder sehen ähnlich aus. Noch einmal geradeaus fotografieren! <small>('+pct+' %)</small></div>'+cmp(best.it,'Ähnlichstes');
-    }else out.innerHTML='<div class="msg err">Kein Zauber gefunden. Noch einmal näher, gerade und mit gutem Licht! <small>(beste Übereinstimmung '+pct+' %)</small></div>'+cmp(best.it,'Ähnlichstes');
+      out.innerHTML='<div class="msg err">Nicht eindeutig, mehrere Bilder sehen ähnlich aus. Noch einmal geradeaus fotografieren oder eines davon antippen. <small>('+pct+' %)</small></div>';
+      showCands('Mögliche Treffer:');
+    }else{
+      out.innerHTML='<div class="msg err">Kein Zauber gefunden. Noch einmal näher, gerade und mit gutem Licht! <small>(beste Übereinstimmung '+pct+' %)</small></div>';
+      showCands('Meintest du eines davon?');
+    }
   }catch(err){out.innerHTML='<div class="msg err">'+esc(err.message)+'</div>'}
   e.target.value='';
 };
