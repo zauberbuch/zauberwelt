@@ -39,6 +39,10 @@ input[type=url],input[type=text]{width:100%;padding:12px;border-radius:10px;bord
 .row button{border:0;background:none;color:var(--err);font:inherit;font-weight:600}
 .hide{display:none}
 small{color:var(--muted)}
+.cmp{display:flex;gap:12px;justify-content:center;margin:12px 0 4px}
+.cmp figure{margin:0;text-align:center}
+.cmp img{width:120px;height:120px;object-fit:cover;border-radius:12px;border:2px solid var(--line);display:block}
+.cmp figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 </style>
 </head>
 <body>
@@ -222,14 +226,16 @@ $('scanIn').onchange=async e=>{
     const qs=FR.map(fr=>norm(gray16(im,fr)));
     const r=items.map(it=>({it,s:score(it,qs)})).sort((a,b)=>b.s-a.s);
     const best=r[0],second=r[1],pct=Math.round(best.s*100);
+    const mine=crop(im,120,120,1).toDataURL('image/jpeg',.8);
+    const cmp=(it,cap)=>it.thumb?'<div class="cmp"><figure><img src="'+mine+'" alt=""><figcaption>Dein Foto</figcaption></figure><figure><img src="'+it.thumb+'" alt=""><figcaption>'+cap+'</figcaption></figure></div>':'';
     if(best.s>=THRESH&&(!second||best.s-second.s>=MARGIN)){
-      out.innerHTML='<div class="msg ok">✨ Gefunden: '+esc(best.it.title)+' <small>('+pct+' %)</small></div>';
+      out.innerHTML='<div class="msg ok">✨ Gefunden: '+esc(best.it.title)+' <small>('+pct+' %)</small></div>'+cmp(best.it,'Gespeichert');
       const a=document.createElement('a');a.className='big';a.style.marginTop='10px';
       a.href=best.it.url;a.target='_blank';a.rel='noopener';a.textContent='▶ Video öffnen';out.append(a);
       try{window.open(best.it.url,'_blank','noopener')}catch(_){}
     }else if(best.s>=THRESH){
-      out.innerHTML='<div class="msg err">Nicht eindeutig, mehrere Bilder sehen ähnlich aus. Noch einmal geradeaus fotografieren! <small>('+pct+' %)</small></div>';
-    }else out.innerHTML='<div class="msg err">Kein Zauber gefunden. Noch einmal näher, gerade und mit gutem Licht! <small>(beste Übereinstimmung '+pct+' %)</small></div>';
+      out.innerHTML='<div class="msg err">Nicht eindeutig, mehrere Bilder sehen ähnlich aus. Noch einmal geradeaus fotografieren! <small>('+pct+' %)</small></div>'+cmp(best.it,'Ähnlichstes');
+    }else out.innerHTML='<div class="msg err">Kein Zauber gefunden. Noch einmal näher, gerade und mit gutem Licht! <small>(beste Übereinstimmung '+pct+' %)</small></div>'+cmp(best.it,'Ähnlichstes');
   }catch(err){out.innerHTML='<div class="msg err">'+esc(err.message)+'</div>'}
   e.target.value='';
 };
