@@ -51,6 +51,12 @@ small{color:var(--muted)}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9;overflow:auto;padding:16px}
 .ov .card{max-width:480px;margin:0 auto}
 select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit;margin:6px 0}
+.pnav{display:flex;align-items:center;justify-content:space-between;margin:8px 0}
+.pnav button{width:56px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:20px}
+.pageimg{width:100%;max-height:70vh;object-fit:contain;display:block;border-radius:10px;background:#fff;border:1px solid var(--line)}
+.prow{display:flex;gap:10px;align-items:center;margin-top:10px}.prow .big{flex:1}
+.prow .heart{position:static;background:var(--accent);flex:none}
+.tile img{aspect-ratio:3/4;object-fit:contain}
 .cvp{width:120px;height:120px;object-fit:cover;border-radius:10px;display:block;margin:6px 0}
 .cmp{display:flex;gap:12px;justify-content:center;margin:12px 0 4px}
 .cmp figure{margin:0;text-align:center}
@@ -90,9 +96,9 @@ select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);b
 <section id="vBook" class="hide">
   <div class="card">
     <input id="fQ" type="text" placeholder="🔍 Suchen …">
-    <div id="fFav" class="chips"></div><div id="fKind" class="chips"></div>
+    <div id="fView" class="chips"></div><div id="fFav" class="chips"></div><div id="fKind" class="chips"></div>
     <div id="fLevel" class="chips"></div><div id="fType" class="chips"></div>
-    <div id="grid" class="grid"></div>
+    <div id="page"></div><div id="grid" class="grid"></div>
     <small id="bookEmpty">Nichts gefunden.</small>
   </div>
 </section>
@@ -242,7 +248,7 @@ function render(){
     const p=document.createElement('button');p.textContent='＋ Foto';p.style.color='var(--accent)';
     p.onclick=()=>{addTarget=it.id;$('addMsg').innerHTML='';$('addIn').click()};
     const b=document.createElement('button');b.textContent='Löschen';
-    b.onclick=()=>{items=items.filter(x=>x.id!==it.id);cache.delete(it.id);persist();render()};
+    b.onclick=()=>{items=items.filter(x=>x.id!==it.id);cache.delete(it.id);DB.del(it.id).catch(()=>{});delete CV[it.id];persist();render()};
     const ed=document.createElement('button');ed.textContent='✎';ed.style.color='var(--accent)';ed.onclick=()=>openEdit(it.id);
     r.append(im,t,p,ed,b);$('list').append(r);
   });
@@ -312,21 +318,45 @@ $('scanIn').onchange=async e=>{
 
 // --- Buch: Stöbern, Filter, Favoriten ---
 const LV=['einfach','mittel','schwer'];
-const F={fav:false,kind:'',level:'',type:'',q:''};
-function chips(el,opts,cur,key){el.innerHTML='';opts.forEach(([v,l])=>{const b=document.createElement('button');b.className='chip'+(cur===v?' on':'');b.textContent=l;b.onclick=()=>{F[key]=v;renderBook()};el.append(b)})}
+const F={fav:false,kind:'',level:'',type:'',q:'',view:'page'};
+let P=0,curList=[],CV={};
+const DB={o:null,open(){return this.o||(this.o=new Promise((res,rej)=>{const r=indexedDB.open('zw',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
+ async all(){const d=await this.open();return new Promise(res=>{const m={},q=d.transaction('c').objectStore('c').openCursor();q.onsuccess=()=>{const c=q.result;if(c){m[c.key]=c.value;c.continue()}else res(m)};q.onerror=()=>res(m)})},
+ async put(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('c','readwrite');t.objectStore('c').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})},
+ async del(k){const d=await this.open();return new Promise(res=>{const t=d.transaction('c','readwrite');t.objectStore('c').delete(k);t.oncomplete=res;t.onerror=res})}};
+function flip(d){if(!curList.length)return;P=(P+d+curList.length)%curList.length;renderBook()}
+function mk(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function renderPage(list){
+  const pg=$('page');pg.innerHTML='';if(!list.length)return;
+  P=Math.max(0,Math.min(P,list.length-1));const it=list[P];
+  const nav=mk('div','pnav');const pv=mk('button',null,'◀'),nx=mk('button',null,'▶');pv.onclick=()=>flip(-1);nx.onclick=()=>flip(1);
+  nav.append(pv,mk('strong',null,(P+1)+' / '+list.length),nx);
+  const im=mk('img','pageimg');im.src=CV[it.id]||it.thumb;im.alt='';
+  const row=mk('div','prow');
+  const h=mk('button','heart',it.fav?'♥':'♡');h.onclick=()=>{it.fav=!it.fav;persist();renderBook()};
+  const a=mk('a','big','▶ Video öffnen');a.href=it.url;a.target='_blank';a.rel='noopener';
+  row.append(h,a);
+  pg.append(nav,im,mk('div','tt',it.title),mk('div','bd',[it.kind==='basic'?'BASICS':it.kind==='trick'?'Zaubertrick':'nicht eingeordnet',it.level,it.type].filter(Boolean).join(' · ')),row);
+}
+let tx0=null;
+$('page').addEventListener('touchstart',e=>{tx0=e.touches[0].clientX},{passive:true});
+$('page').addEventListener('touchend',e=>{if(tx0==null)return;const dx=e.changedTouches[0].clientX-tx0;tx0=null;if(Math.abs(dx)>60)flip(dx<0?1:-1)},{passive:true});
+function chips(el,opts,cur,key){el.innerHTML='';opts.forEach(([v,l])=>{const b=document.createElement('button');b.className='chip'+(cur===v?' on':'');b.textContent=l;b.onclick=()=>{F[key]=v;P=0;renderBook()};el.append(b)})}
 function renderBook(){
   const types=[...new Set(items.map(i=>i.type).filter(Boolean))].sort();
+  chips($('fView'),[['page','📖 Blättern'],['grid','▦ Übersicht']],F.view,'view');
   chips($('fFav'),[[false,'Alle'],[true,'♥ Favoriten']],F.fav,'fav');
   chips($('fKind'),[['','Alle'],['trick','Zaubertricks'],['basic','BASICS']],F.kind,'kind');
   chips($('fLevel'),[['','Alle Stufen'],...LV.map(l=>[l,l])],F.level,'level');
   chips($('fType'),[['','Alle Arten'],...types.map(t=>[t,t])],F.type,'type');
   const q=F.q.trim().toLowerCase();
   const list=items.filter(i=>(!F.fav||i.fav)&&(!F.kind||i.kind===F.kind)&&(!F.level||i.level===F.level)&&(!F.type||i.type===F.type)&&(!q||i.title.toLowerCase().includes(q)));
+  curList=list;$('page').classList.toggle('hide',F.view!=='page');$('grid').classList.toggle('hide',F.view!=='grid');renderPage(F.view==='page'?list:[]);
   const g=$('grid');g.innerHTML='';$('bookEmpty').classList.toggle('hide',list.length>0);
   list.forEach(it=>{
     const t=document.createElement('div');t.className='tile';
     const a=document.createElement('a');a.href=it.url;a.target='_blank';a.rel='noopener';
-    const im=document.createElement('img');im.src=it.cover||it.thumb;im.alt='';
+    const im=document.createElement('img');im.src=CV[it.id]||it.thumb;im.alt='';
     const tx=document.createElement('div');tx.className='tx';
     const tt=document.createElement('div');tt.className='tt';tt.textContent=it.title;
     const bd=document.createElement('div');bd.className='bd';
@@ -339,10 +369,21 @@ function renderBook(){
 }
 $('fQ').oninput=e=>{F.q=e.target.value;renderBook()};
 let editId=null,editCov='';
-function coverOf(im){const k=360/Math.max(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.65)}
+function coverOf(im){
+  const k=800/Math.max(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');
+  c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,c.width,c.height);
+  try{ // zu dunkle Fotos (z. B. ohne HDR-Aufhellung) automatisch aufhellen, sodass Papier wieder weiß wirkt
+    const d=x.getImageData(0,0,c.width,c.height),p=d.data,h=new Uint32Array(256);
+    for(let i=0;i<p.length;i+=4)h[Math.round(.299*p[i]+.587*p[i+1]+.114*p[i+2])]++;
+    const n=p.length/4;let a=0,hi=255;for(let v=0;v<256;v++){a+=h[v];if(a>=n*.98){hi=v;break}}
+    const g=Math.max(1,Math.min(1.7,245/Math.max(hi,1)));
+    if(g>1.04){for(let i=0;i<p.length;i+=4){p[i]=Math.min(255,p[i]*g);p[i+1]=Math.min(255,p[i+1]*g);p[i+2]=Math.min(255,p[i+2]*g)}x.putImageData(d,0,0)}
+  }catch(e){}
+  return c.toDataURL('image/jpeg',.82)}
 function showCov(){$('eCov').classList.toggle('hide',!editCov);$('eCovDel').classList.toggle('hide',!editCov);if(editCov)$('eCov').src=editCov}
 function openEdit(id){
-  const it=items.find(x=>x.id===id);if(!it)return;editId=id;editCov=it.cover||'';
+  const it=items.find(x=>x.id===id);if(!it)return;editId=id;editCov=CV[id]||it.cover||'';
   $('eTitle').value=it.title;$('eUrl').value=it.url;$('eKind').value=it.kind||'';$('eLevel').value=it.level||'';$('eType').value=it.type||'';$('eFav').checked=!!it.fav;$('eMsg').innerHTML='';
   const ts=new Set(['Karten','Münzen','Seile','Tücher','Gummiband','Sonstiges',...items.map(i=>i.type).filter(Boolean)]);
   $('typeList').innerHTML='';ts.forEach(v=>{const o=document.createElement('option');o.value=v;$('typeList').append(o)});
@@ -351,19 +392,20 @@ function openEdit(id){
 $('covIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{editCov=coverOf(await loadImg(f));showCov()}catch(err){$('eMsg').innerHTML='<div class="msg err">'+esc(err.message)+'</div>'}};
 $('eCovDel').onclick=()=>{editCov='';showCov()};
 $('eCancel').onclick=()=>$('ov').classList.add('hide');
-$('eSave').onclick=()=>{
+$('eSave').onclick=async()=>{
   const it=items.find(x=>x.id===editId);if(!it)return;
   const url=okUrl($('eUrl').value);if(!url){$('eMsg').innerHTML='<div class="msg err">Bitte einen gültigen YouTube-Link (https://…) einfügen.</div>';return}
   const old={...it};
-  Object.assign(it,{title:$('eTitle').value.trim()||'Ohne Namen',url,kind:$('eKind').value,level:$('eLevel').value,type:$('eType').value.trim().slice(0,30),fav:$('eFav').checked,cover:editCov});
+  Object.assign(it,{title:$('eTitle').value.trim()||'Ohne Namen',url,kind:$('eKind').value,level:$('eLevel').value,type:$('eType').value.trim().slice(0,30),fav:$('eFav').checked});delete it.cover;
   if(!persist()){Object.assign(it,old);$('eMsg').innerHTML='<div class="msg err">Speicher voll. Titelfoto entfernen oder ältere Einträge löschen.</div>';return}
+  try{if(editCov){await DB.put(editId,editCov);CV[editId]=editCov}else{await DB.del(editId);delete CV[editId]}}catch(e){$('eMsg').innerHTML='<div class="msg err">Titelfoto konnte nicht gespeichert werden.</div>';return}
   $('ov').classList.add('hide');render();
 };
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
 // --- Sicherung ---
 $('expBtn').onclick=()=>{
-  try{const bl=new Blob([JSON.stringify(items)],{type:'application/json'});
+  try{const bl=new Blob([JSON.stringify(items.map(i=>({...i,cover:CV[i.id]||''})))],{type:'application/json'});
     const l=document.createElement('a');l.href=URL.createObjectURL(bl);l.download='lias-zauberwelt-sicherung.json';
     document.body.append(l);l.click();l.remove();
     $('bakMsg').innerHTML='<div class="msg ok">Sicherung wird heruntergeladen ✓</div>'}
@@ -376,14 +418,15 @@ $('impIn').onchange=async e=>{
     const have=new Set(items.map(i=>i.id));let n=0;
     arr.forEach(x=>{
       if(x&&Array.isArray(x.descs)&&x.descs.length&&x.descs.every(d=>typeof d==='string'&&d.length===344)&&okUrl(x.url)&&!have.has(x.id)){
-        items.push({id:Number(x.id)||Date.now()+n,descs:x.descs,thumb:typeof x.thumb==='string'&&x.thumb.startsWith('data:image/')?x.thumb:'',photos:Number(x.photos)||1,url:okUrl(x.url),title:esc(x.title||'Ohne Namen'),kind:x.kind==='trick'||x.kind==='basic'?x.kind:'',level:LV.includes(x.level)?x.level:'',type:esc(String(x.type||'')).slice(0,30),fav:!!x.fav,cover:typeof x.cover==='string'&&x.cover.startsWith('data:image/')&&x.cover.length<200000?x.cover:''});n++;
+        items.push({id:Number(x.id)||Date.now()+n,descs:x.descs,thumb:typeof x.thumb==='string'&&x.thumb.startsWith('data:image/')?x.thumb:'',photos:Number(x.photos)||1,url:okUrl(x.url),title:esc(x.title||'Ohne Namen'),kind:x.kind==='trick'||x.kind==='basic'?x.kind:'',level:LV.includes(x.level)?x.level:'',type:esc(String(x.type||'')).slice(0,30),fav:!!x.fav});if(typeof x.cover==='string'&&x.cover.startsWith('data:image/')&&x.cover.length<600000){const nid=items[items.length-1].id;CV[nid]=x.cover;DB.put(nid,x.cover).catch(()=>{})}n++;
       }
     });
     persist();render();
     $('bakMsg').innerHTML='<div class="msg ok">'+n+' Verknüpfung(en) wiederhergestellt ✓</div>';
   }catch(err){$('bakMsg').innerHTML='<div class="msg err">Datei konnte nicht gelesen werden.</div>'}
 };
-render();drawPending();
+drawPending();render();
+(async()=>{try{CV=await DB.all();let m=false;for(const it of items)if(it.cover){if(!CV[it.id]){try{await DB.put(it.id,it.cover);CV[it.id]=it.cover}catch(e){continue}}delete it.cover;m=true}if(m)persist()}catch(e){}render()})();
 </script>
 </body>
 </html>
