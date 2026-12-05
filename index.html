@@ -338,8 +338,8 @@ async function prepCurl(d){
   const [a,b]=await Promise.all([load(curList[P]),load(curList[np])]);
   const page=im=>{const c=document.createElement('canvas');c.width=W*dpr;c.height=H*dpr;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
     if(im){const k=Math.min(c.width/im.naturalWidth,c.height/im.naturalHeight),w=im.naturalWidth*k,h=im.naturalHeight*k;x.drawImage(im,(c.width-w)/2,(c.height-h)/2,w,h)}return c};
-  const cv=document.createElement('canvas');cv.width=W*dpr;cv.height=H*dpr;cv.style.cssText='width:'+W+'px;height:'+H+'px;display:block;border-radius:6px';
-  stage.style.height=H+'px';stage.innerHTML='';stage.append(cv);
+  const cv=document.createElement('canvas');cv.width=W*dpr;cv.height=H*dpr;cv.style.cssText='width:'+W+'px;height:'+H+'px;display:block;border-radius:6px;position:absolute;left:0;top:0;pointer-events:none';
+  stage.style.height=H+'px';[...stage.children].forEach(c=>{c.style.visibility='hidden'});stage.append(cv);
   return {d,np,W,H,dpr,cv,ctx:cv.getContext('2d'),leaf:page(d>0?a:b),under:page(d>0?b:a)};
 }
 // t=0: Seite liegt flach, t=1: Seite ist vollständig nach links aufgerollt und weg
@@ -392,16 +392,22 @@ function renderPage(list){
   pg.append(nav,st,mk('div','tt',it.title),mk('div','bd',[it.kind==='basic'?'BASICS':it.kind==='trick'?'Zaubertrick':'nicht eingeordnet',it.level,it.type].filter(Boolean).join(' · ')),row);
 }
 let drag=null;
-$('page').addEventListener('touchstart',e=>{if(flipping||curList.length<2||!$('stage')||rm()||e.target.closest('a,button'))return;drag={x:e.touches[0].clientX,y:e.touches[0].clientY,cu:null,d:0,t:0}},{passive:true});
+$('page').addEventListener('touchstart',e=>{if(flipping||curList.length<2||!$('stage')||e.target.closest('a,button'))return;drag={x:e.touches[0].clientX,y:e.touches[0].clientY,cu:null,d:0,t:0,rm:rm()}},{passive:true});
 $('page').addEventListener('touchmove',e=>{
-  if(!drag)return;const dx=e.touches[0].clientX-drag.x,dy=e.touches[0].clientY-drag.y;
+  if(!drag||drag.rm)return;const dx=e.touches[0].clientX-drag.x,dy=e.touches[0].clientY-drag.y;
   if(!drag.d){if(Math.abs(dx)<12||Math.abs(dy)>Math.abs(dx))return;drag.d=dx<0?1:-1;const g=drag;
     prepCurl(g.d).then(cu=>{if(drag!==g){if(cu)renderBook();return}g.cu=cu;if(cu)drawCurl(cu,g.d>0?0:1)});return}
   if(!drag.cu)return;const W=drag.cu.W;
   drag.t=drag.d>0?Math.max(0,Math.min(1,-dx/(W*.85))):Math.max(0,Math.min(1,1-dx/(W*.85)));drawCurl(drag.cu,drag.t);
 },{passive:true});
-$('page').addEventListener('touchend',()=>{
-  const g=drag;drag=null;if(!g||!g.d)return;if(!g.cu)return;
+$('page').addEventListener('touchcancel',()=>{
+  const g=drag;drag=null;if(!g||g.rm)return;
+  if(g.cu){flipping=true;runCurl(g.cu,g.t,g.d>0?0:1,250,()=>{flipping=false;renderBook()})}else if(g.d)renderBook();
+});
+$('page').addEventListener('touchend',e=>{
+  const g=drag;drag=null;if(!g)return;
+  if(g.rm){const dx=e.changedTouches[0].clientX-g.x;if(Math.abs(dx)>60)flip(dx<0?1:-1);return}
+  if(!g.d||!g.cu)return;
   const commit=g.d>0?g.t>.3:g.t<.7,to=commit?(g.d>0?1:0):(g.d>0?0:1);flipping=true;
   runCurl(g.cu,g.t,to,commit?500:350,()=>{flipping=false;if(commit)P=g.cu.np;renderBook()});
 });
