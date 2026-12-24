@@ -139,6 +139,8 @@ select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);b
   <div class="card">
     <strong>Sicherung</strong><br><small>Als Datei speichern oder aus einer Sicherung wiederherstellen.</small>
     <button id="expBtn" class="btn">⬇️ Sicherung speichern</button>
+    <button id="expLib" class="btn">🌐 Bibliothek für Lias Tablet speichern</button>
+    <small>Die Datei <b>bibliothek.json</b> lädst du bei GitHub hoch. Lias App holt sie sich dann selbst.</small>
     <label class="btn" for="impIn">⬆️ Sicherung laden</label>
     <input id="impIn" type="file" accept=".json,application/json" class="hide">
     <div id="bakMsg"></div>
@@ -482,6 +484,34 @@ try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}ca
 $('kodex').onclick=()=>{$('kBig').src=$('kodex').src;$('kOv').classList.remove('hide')};
 $('kOv').onclick=()=>$('kOv').classList.add('hide');
 
+// --- Gemeinsame Bibliothek: bibliothek.json von der Webseite laden ---
+function cleanItem(x){
+  if(!x||!Number.isFinite(Number(x.id))||!Array.isArray(x.descs)||!x.descs.length||!x.descs.every(d=>typeof d==='string'&&d.length===344)||!okUrl(x.url))return null;
+  return {id:Number(x.id),descs:x.descs,thumb:typeof x.thumb==='string'&&x.thumb.startsWith('data:image/')?x.thumb:'',photos:Number(x.photos)||1,url:okUrl(x.url),title:esc(x.title||'Ohne Namen'),kind:x.kind==='trick'||x.kind==='basic'?x.kind:'',level:LV.includes(x.level)?x.level:'',type:esc(String(x.type||'')).slice(0,30),fav:!!x.fav,r:1};
+}
+async function syncRemote(){
+  try{
+    const r=await fetch('bibliothek.json?'+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const arr=await r.json();if(!Array.isArray(arr))return;
+    const ids=new Set();
+    for(const x of arr){
+      const it=cleanItem(x);if(!it)continue;ids.add(it.id);
+      const k=items.findIndex(i=>i.id===it.id);
+      if(k>=0){it.fav=items[k].fav;items[k]=it}else items.push(it);
+      if(typeof x.cover==='string'&&x.cover.startsWith('data:image/')&&x.cover.length<600000){CV[it.id]=x.cover;DB.put(it.id,x.cover).catch(()=>{})}
+    }
+    items=items.filter(i=>!i.r||ids.has(i.id));
+    items.sort((a,b)=>a.id-b.id);persist();render();
+  }catch(e){}
+}
+$('expLib').onclick=()=>{
+  try{const bl=new Blob([JSON.stringify(items.map(i=>({...i,fav:false,r:undefined,cover:CV[i.id]||''})))],{type:'application/json'});
+    const l=document.createElement('a');l.href=URL.createObjectURL(bl);l.download='bibliothek.json';
+    document.body.append(l);l.click();l.remove();
+    $('bakMsg').innerHTML='<div class="msg ok">bibliothek.json wird heruntergeladen ✓</div>'}
+  catch(e){$('bakMsg').innerHTML='<div class="msg err">Konnte nicht gespeichert werden.</div>'}
+};
+
 // --- Sicherung ---
 $('expBtn').onclick=()=>{
   try{const bl=new Blob([JSON.stringify(items.map(i=>({...i,cover:CV[i.id]||''})))],{type:'application/json'});
@@ -505,7 +535,7 @@ $('impIn').onchange=async e=>{
   }catch(err){$('bakMsg').innerHTML='<div class="msg err">Datei konnte nicht gelesen werden.</div>'}
 };
 drawPending();render();
-(async()=>{try{CV=await DB.all();let m=false;for(const it of items)if(it.cover){if(!CV[it.id]){try{await DB.put(it.id,it.cover);CV[it.id]=it.cover}catch(e){continue}}delete it.cover;m=true}if(m)persist()}catch(e){}render()})();
+(async()=>{try{CV=await DB.all();let m=false;for(const it of items)if(it.cover){if(!CV[it.id]){try{await DB.put(it.id,it.cover);CV[it.id]=it.cover}catch(e){continue}}delete it.cover;m=true}if(m)persist()}catch(e){}render();syncRemote()})();
 </script>
 </body>
 </html>
