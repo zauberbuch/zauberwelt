@@ -199,16 +199,17 @@ for(const k in TABS)$(TABS[k][1]).onclick=()=>tab(k);
 const FR=[0.5,0.65,0.8,0.95,1];
 const N=256;
 function loadImg(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('Bild konnte nicht geladen werden'));im.src=URL.createObjectURL(file)})}
-function crop(im,w,h,frac,ox=0,oy=0){
+function crop(im,w,h,frac,ox=0,oy=0,rot=0){
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const W=im.naturalWidth||im.videoWidth||im.width,H=im.naturalHeight||im.videoHeight||im.height,sz=Math.min(W,H)*frac;
   const x=c.getContext('2d',{willReadFrequently:true});
   x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
-  x.drawImage(im,(W-sz)/2+ox*(W-sz)/2,(H-sz)/2+oy*(H-sz)/2,sz,sz,0,0,w,h);
+  x.save();x.translate(w/2,h/2);if(rot)x.rotate(rot*Math.PI/180);
+  x.drawImage(im,(W-sz)/2+ox*(W-sz)/2,(H-sz)/2+oy*(H-sz)/2,sz,sz,-w/2,-h/2,w,h);x.restore();
   return c;
 }
-function gray16(im,frac,ox=0,oy=0){
-  const c1=crop(im,64,64,frac,ox,oy);
+function gray16(im,frac,ox=0,oy=0,rot=0){
+  const c1=crop(im,64,64,frac,ox,oy,rot);
   const c2=document.createElement('canvas');c2.width=c2.height=16;
   const x=c2.getContext('2d',{willReadFrequently:true});
   x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
@@ -525,7 +526,7 @@ $('expLib').onclick=()=>{
 };
 
 // --- Zauberkamera: erkennt Bilder automatisch ---
-const LIVE=0.62;
+const LIVE=0.5,LMARGIN=0.12;
 let camStream=null,camTimer=null,camCnt=0,camId=null,camBusy=false;
 function stopCam(){clearInterval(camTimer);camTimer=null;if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}const v=$('vid');if(v)v.srcObject=null;$('camBox').classList.add('hide');$('camBtn').classList.remove('hide')}
 async function startCam(){
@@ -538,15 +539,16 @@ async function startCam(){
   camTimer=setInterval(camTick,450);
 }
 function liveQs(v){
-  const wide=(v.videoWidth||0)>(v.videoHeight||0),offs=wide?[[-.6,0],[0,0],[.6,0]]:[[0,-.6],[0,0],[0,.6]],qs=[];
-  FR.forEach(fr=>offs.forEach(([ox,oy])=>qs.push(norm(gray16(v,fr,ox,oy)))));return qs;
+  const qs=[];
+  for(const base of [0,90,270])for(const d of [0,12,-12])for(const f of [.3,.4,.5,.65,.8,1])qs.push(norm(gray16(v,f,0,0,base+d)));
+  return qs;
 }
 function camTick(){
   const v=$('vid');if(camBusy||!camStream||!v.videoWidth)return;camBusy=true;
   try{
     const qs=liveQs(v),r=items.map(it=>({it,s:score(it,qs)})).sort((a,b)=>b.s-a.s),best=r[0],second=r[1];
-    const ok=best.s>=LIVE&&(!second||best.s-second.s>=MARGIN);
-    $('camSt').textContent=ok?'✨ '+best.it.title:'Suche … '+Math.round(Math.max(0,best.s)*100)+' %';
+    const ok=best.s>=LIVE&&(!second||best.s-second.s>=LMARGIN),pc=Math.round(Math.max(0,best.s)*100);
+    $('camSt').textContent=ok?'✨ '+best.it.title:'Suche … '+pc+' %'+(pc>=40?' ('+best.it.title+'?)':'');
     if(ok&&best.it.id===camId)camCnt++;else{camCnt=ok?1:0;camId=ok?best.it.id:null}
     if(camCnt>=3)foundLive(best.it);
   }finally{camBusy=false}
